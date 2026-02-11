@@ -188,7 +188,9 @@ cat("MARKET GAP:", business_summary$size_appropriate - business_summary$business
 # =============================================================================
 
 # Create output directory for figures
+# Create output directories
 dir.create("outputs/figures", showWarnings = FALSE, recursive = TRUE)
+dir.create("outputs/tables", showWarnings = FALSE, recursive = TRUE)
 
 # Visualization 1: Instant Booking Availability (Pie Chart)
 instant_booking_plot <- listings_business %>%
@@ -376,4 +378,5 @@ cat("- outputs/tables/neighborhood_stats.csv (summary tables)\n\n")
 This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
 
 When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
 
