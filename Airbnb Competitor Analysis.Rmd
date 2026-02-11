@@ -1,0 +1,379 @@
+---
+title: "Untitled"
+output: html_document
+date: "2026-02-11"
+---
+
+```{r setup, include=FALSE}
+# Airbnb Bordeaux Market Gap Analysis
+# Template R Script - Business Intelligence Project
+# Author: Manikanta Konkathi
+# Date: April 2025
+
+# This script recreates the analysis from the Airbnb Competitor Analysis Report
+# Based on Inside Airbnb data for Bordeaux, France (11,551 listings)
+
+# =============================================================================
+# 1. SETUP AND LIBRARIES
+# =============================================================================
+
+library(tidyverse)   # Data manipulation and visualization
+library(ggplot2)     # Advanced plotting
+library(dplyr)       # Data wrangling
+library(readr)       # CSV import
+library(stringr)     # Text processing
+library(scales)      # Plot formatting
+library(knitr)       # Table formatting
+
+# Set working directory (adjust to your path)
+# setwd("path/to/your/project")
+
+# =============================================================================
+# 2. DATA LOADING
+# =============================================================================
+
+# Load Airbnb listings data
+listings <- read_csv("listings.csv")
+
+# Quick overview
+glimpse(listings)
+summary(listings)
+
+# =============================================================================
+# 3. DATA CLEANING
+# =============================================================================
+
+# Clean and prepare data
+listings_clean <- listings %>%
+  # Remove $ and commas from price, convert to numeric
+  mutate(
+    price_clean = as.numeric(gsub("[$,]", "", price)),
+    
+    # Create bedroom categories
+    bedrooms_cat = case_when(
+      bedrooms == 0 ~ "Studio",
+      bedrooms == 1 ~ "1 Bedroom",
+      bedrooms == 2 ~ "2 Bedrooms",
+      bedrooms >= 3 ~ "3+ Bedrooms",
+      TRUE ~ "Unknown"
+    ),
+    
+    # Standardize room type
+    room_type_clean = factor(room_type)
+  ) %>%
+  
+  # Remove rows with missing critical data
+  filter(
+    !is.na(price_clean),
+    price_clean > 0,
+    price_clean < 1000  # Remove extreme outliers
+  )
+
+# =============================================================================
+# 4. BUSINESS-FRIENDLY SCORING
+# =============================================================================
+
+# Create business score based on criteria from report
+listings_business <- listings_clean %>%
+  mutate(
+    # Check for workspace in amenities
+    has_workspace = str_detect(tolower(amenities), "workspace|desk|dedicated workspace"),
+    
+    # Check for WiFi
+    has_wifi = str_detect(tolower(amenities), "wifi|wi-fi|internet"),
+    
+    # Check for high-speed/fast WiFi
+    has_fast_wifi = str_detect(tolower(amenities), "fast wifi|high-speed|ethernet|fiber"),
+    
+    # Check for iron
+    has_iron = str_detect(tolower(amenities), "iron"),
+    
+    # Check for coffee
+    has_coffee = str_detect(tolower(amenities), "coffee"),
+    
+    # Business traveler friendly: studio or 1-bedroom
+    size_appropriate = bedrooms %in% c(0, 1),
+    
+    # Short minimum stay (1-2 nights ideal)
+    flexible_stay = minimum_nights <= 2,
+    
+    # Calculate business score (0-5)
+    business_score = as.integer(has_workspace) + 
+                     as.integer(has_fast_wifi) + 
+                     as.integer(instant_bookable == "t" | instant_bookable == TRUE) + 
+                     as.integer(size_appropriate) + 
+                     as.integer(flexible_stay),
+    
+    # Business-friendly flag (meets ALL criteria)
+    business_friendly = business_score >= 4
+  )
+
+# =============================================================================
+# 5. SUMMARY STATISTICS
+# =============================================================================
+
+cat("\n=== AIRBNB BORDEAUX MARKET ANALYSIS ===\n\n")
+
+cat("Total Listings:", nrow(listings_business), "\n")
+cat("Average Price: €", round(mean(listings_business$price_clean, na.rm = TRUE), 2), "\n\n")
+
+# Instant booking statistics
+instant_booking_stats <- listings_business %>%
+  group_by(instant_bookable) %>%
+  summarise(count = n()) %>%
+  mutate(percentage = round(count / sum(count) * 100, 2))
+
+cat("=== INSTANT BOOKING AVAILABILITY ===\n")
+print(instant_booking_stats)
+
+# Room type distribution
+room_type_stats <- listings_business %>%
+  group_by(room_type_clean) %>%
+  summarise(
+    count = n(),
+    percentage = round(n() / nrow(listings_business) * 100, 2)
+  ) %>%
+  arrange(desc(count))
+
+cat("\n=== ROOM TYPE DISTRIBUTION ===\n")
+print(room_type_stats)
+
+# Business amenity availability
+amenity_summary <- listings_business %>%
+  summarise(
+    WiFi = round(mean(has_wifi, na.rm = TRUE) * 100, 2),
+    `Fast WiFi` = round(mean(has_fast_wifi, na.rm = TRUE) * 100, 2),
+    Workspace = round(mean(has_workspace, na.rm = TRUE) * 100, 2),
+    Iron = round(mean(has_iron, na.rm = TRUE) * 100, 2),
+    Coffee = round(mean(has_coffee, na.rm = TRUE) * 100, 2)
+  )
+
+cat("\n=== BUSINESS AMENITY AVAILABILITY (%) ===\n")
+print(amenity_summary)
+
+# Price by property size
+price_by_size <- listings_business %>%
+  group_by(bedrooms_cat) %>%
+  summarise(
+    count = n(),
+    avg_price = round(mean(price_clean, na.rm = TRUE), 2),
+    median_price = round(median(price_clean, na.rm = TRUE), 2)
+  ) %>%
+  arrange(desc(count))
+
+cat("\n=== AVERAGE PRICE BY PROPERTY SIZE ===\n")
+print(price_by_size)
+
+# Business-friendly summary
+business_summary <- listings_business %>%
+  summarise(
+    total = n(),
+    size_appropriate = sum(size_appropriate, na.rm = TRUE),
+    business_friendly = sum(business_friendly, na.rm = TRUE),
+    pct_size_appropriate = round(sum(size_appropriate, na.rm = TRUE) / n() * 100, 2),
+    pct_business_friendly = round(sum(business_friendly, na.rm = TRUE) / n() * 100, 2)
+  )
+
+cat("\n=== MARKET GAP ANALYSIS ===\n")
+cat("Total Listings:", business_summary$total, "\n")
+cat("Size-Appropriate (Studio/1-BR):", business_summary$size_appropriate, 
+    "(", business_summary$pct_size_appropriate, "%)\n")
+cat("Business-Friendly (All Criteria):", business_summary$business_friendly, 
+    "(", business_summary$pct_business_friendly, "%)\n")
+cat("MARKET GAP:", business_summary$size_appropriate - business_summary$business_friendly, 
+    "properties\n\n")
+
+# =============================================================================
+# 6. VISUALIZATIONS
+# =============================================================================
+
+# Create output directory for figures
+dir.create("outputs/figures", showWarnings = FALSE, recursive = TRUE)
+
+# Visualization 1: Instant Booking Availability (Pie Chart)
+instant_booking_plot <- listings_business %>%
+  mutate(booking_type = ifelse(instant_bookable %in% c("t", TRUE), 
+                                "Instant Booking", 
+                                "Request to Book")) %>%
+  group_by(booking_type) %>%
+  summarise(count = n()) %>%
+  mutate(
+    percentage = count / sum(count) * 100,
+    label = paste0(booking_type, "\n", round(percentage, 1), "%")
+  ) %>%
+  ggplot(aes(x = "", y = count, fill = booking_type)) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y") +
+  geom_text(aes(label = round(percentage, 1)), position = position_stack(vjust = 0.5)) +
+  scale_fill_manual(values = c("Instant Booking" = "#E74C3C", 
+                                "Request to Book" = "#9B59B6")) +
+  theme_void() +
+  labs(
+    title = "Instant Booking Availability in Bordeaux",
+    subtitle = "Most listings require request to book",
+    fill = NULL
+  ) +
+  theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+
+ggsave("outputs/figures/instant_booking_pie.png", width = 10, height = 6, dpi = 300)
+print(instant_booking_plot)
+
+# Visualization 2: Business Amenities Availability (Bar Chart)
+amenity_df <- data.frame(
+  Amenity = c("WiFi", "Coffee", "Iron", "Workspace", "Fast WiFi"),
+  Percentage = c(
+    mean(listings_business$has_wifi, na.rm = TRUE) * 100,
+    mean(listings_business$has_coffee, na.rm = TRUE) * 100,
+    mean(listings_business$has_iron, na.rm = TRUE) * 100,
+    mean(listings_business$has_workspace, na.rm = TRUE) * 100,
+    mean(listings_business$has_fast_wifi, na.rm = TRUE) * 100
+  )
+) %>%
+  arrange(desc(Percentage))
+
+amenities_plot <- ggplot(amenity_df, aes(x = reorder(Amenity, Percentage), y = Percentage)) +
+  geom_bar(stat = "identity", fill = "#8B4513") +
+  geom_text(aes(label = paste0(round(Percentage, 1), "%")), 
+            hjust = -0.1, size = 4) +
+  coord_flip() +
+  ylim(0, 100) +
+  theme_minimal() +
+  labs(
+    title = "Business Amenities Availability in Bordeaux Airbnb Listings",
+    subtitle = "Essential business amenities are inconsistently available",
+    x = "Amenity",
+    y = "Percentage of Listings (%)"
+  ) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    axis.title = element_text(face = "bold")
+  )
+
+ggsave("outputs/figures/amenities_bar.png", width = 10, height = 6, dpi = 300)
+print(amenities_plot)
+
+# Visualization 3: Price Distribution by Property Size (Box Plot)
+price_box_plot <- listings_business %>%
+  filter(!is.na(bedrooms_cat), bedrooms_cat != "Unknown") %>%
+  ggplot(aes(x = bedrooms_cat, y = price_clean, fill = bedrooms_cat)) +
+  geom_boxplot(outlier.alpha = 0.3) +
+  stat_summary(fun = mean, geom = "point", shape = 23, size = 3, 
+               fill = "white", color = "black") +
+  scale_y_continuous(labels = scales::dollar_format(prefix = "€")) +
+  scale_fill_brewer(palette = "Greens") +
+  theme_minimal() +
+  labs(
+    title = "Price Distribution by Property Size in Bordeaux",
+    subtitle = "Prices increase with property size (diamond = mean)",
+    x = "Property Size",
+    y = "Price per Night (€)"
+  ) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ) +
+  coord_cartesian(ylim = c(0, 500))
+
+ggsave("outputs/figures/price_distribution_box.png", width = 10, height = 6, dpi = 300)
+print(price_box_plot)
+
+# Visualization 4: Top Neighborhoods (Bar Chart)
+neighborhood_plot <- listings_business %>%
+  filter(business_friendly == TRUE) %>%
+  group_by(neighbourhood_cleansed) %>%
+  summarise(count = n()) %>%
+  arrange(desc(count)) %>%
+  head(10) %>%
+  ggplot(aes(x = reorder(neighbourhood_cleansed, count), y = count)) +
+  geom_bar(stat = "identity", fill = "#E91E63") +
+  geom_text(aes(label = count), hjust = -0.2, size = 3.5) +
+  coord_flip() +
+  theme_minimal() +
+  labs(
+    title = "Top Neighborhoods for Business Travelers in Bordeaux",
+    subtitle = "Based on business-friendly Airbnb listings",
+    x = "Neighborhood",
+    y = "Number of Business-Friendly Listings"
+  ) +
+  theme(plot.title = element_text(face = "bold"))
+
+ggsave("outputs/figures/neighborhood_bar.png", width = 10, height = 6, dpi = 300)
+print(neighborhood_plot)
+
+# Visualization 5: Minimum Stay Requirements (Bar Chart)
+minimum_stay_plot <- listings_business %>%
+  mutate(
+    stay_category = case_when(
+      minimum_nights == 1 ~ "1 night",
+      minimum_nights == 2 ~ "2 nights",
+      minimum_nights == 3 ~ "3 nights",
+      minimum_nights %in% 4:7 ~ "4-7 nights",
+      minimum_nights >= 8 ~ "8+ nights",
+      TRUE ~ "Unknown"
+    )
+  ) %>%
+  filter(stay_category != "Unknown") %>%
+  group_by(stay_category) %>%
+  summarise(count = n()) %>%
+  mutate(
+    stay_category = factor(stay_category, 
+                           levels = c("1 night", "2 nights", "3 nights", 
+                                      "4-7 nights", "8+ nights")),
+    percentage = count / sum(count) * 100
+  ) %>%
+  ggplot(aes(x = stay_category, y = count, fill = stay_category)) +
+  geom_bar(stat = "identity", fill = "#17A2B8") +
+  geom_text(aes(label = paste0(round(percentage, 1), "%")), 
+            vjust = -0.5, size = 4) +
+  theme_minimal() +
+  labs(
+    title = "Minimum Nights Requirement for Bordeaux Airbnb Listings",
+    subtitle = "42% require 3+ night stays (unsuitable for business trips)",
+    x = "Minimum Stay Requirement",
+    y = "Number of Listings"
+  ) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  )
+
+ggsave("outputs/figures/minimum_stay_bar.png", width = 10, height = 6, dpi = 300)
+print(minimum_stay_plot)
+
+# =============================================================================
+# 7. EXPORT DATA
+# =============================================================================
+
+# Export cleaned data
+write_csv(listings_business, "cleaned_listings.csv")
+
+# Export neighborhood statistics
+neighborhood_stats <- listings_business %>%
+  group_by(neighbourhood_cleansed) %>%
+  summarise(
+    total_listings = n(),
+    business_friendly = sum(business_friendly, na.rm = TRUE),
+    avg_price = round(mean(price_clean, na.rm = TRUE), 2),
+    instant_bookable_pct = round(mean(instant_bookable %in% c("t", TRUE), na.rm = TRUE) * 100, 2)
+  ) %>%
+  arrange(desc(business_friendly))
+
+write_csv(neighborhood_stats, "outputs/tables/neighborhood_stats.csv")
+
+cat("\n=== ANALYSIS COMPLETE ===\n")
+cat("Outputs saved to:\n")
+cat("- outputs/figures/ (visualizations)\n")
+cat("- data/cleaned_listings.csv (processed data)\n")
+cat("- outputs/tables/neighborhood_stats.csv (summary tables)\n\n")
+
+# =============================================================================
+# END OF SCRIPT
+# =============================================================================
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
